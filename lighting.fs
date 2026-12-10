@@ -32,31 +32,21 @@ uniform vec4 ambient;
 uniform vec3 viewPos;
 uniform int maskMode;
 uniform int maskTextureEnabled;
-uniform vec3 maskCenter;
-uniform vec3 maskForward;
-uniform vec3 maskRight;
-uniform float maskWidth;
-uniform float maskHeight;
 
 void main()
 {
     // Texel color fetching from texture sampler
     vec4 texelColor = texture2D(texture0, fragTexCoord);
-    if (maskMode == 1)
+    // Mode 2 dibuja el respaldo negro; mode 1 muestra la textura facial UV.
+    if (maskMode == 2)
     {
-        vec3 maskLocal = fragPosition - maskCenter;
-        if (dot(maskLocal, maskForward) < 0.0)
-        {
-            gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
-            return;
-        }
+        gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
 
-        if (maskTextureEnabled == 1)
-        {
-            vec2 maskTexCoord = vec2(dot(maskLocal, maskRight)/maskWidth + 0.5,
-                                     0.5 - maskLocal.y/maskHeight);
-            texelColor = texture2D(texture0, maskTexCoord);
-        }
+    if (maskMode == 1 && maskTextureEnabled == 1)
+    {
+        texelColor = texture2D(texture0, fragTexCoord);
     }
 
     vec3 lightDot = vec3(0.0);
@@ -73,6 +63,7 @@ void main()
         if (lights[i].enabled == 1)
         {
             vec3 light = vec3(0.0);
+            float attenuation = 1.0;
 
             if (lights[i].type == LIGHT_DIRECTIONAL)
             {
@@ -81,20 +72,24 @@ void main()
 
             if (lights[i].type == LIGHT_POINT)
             {
-                light = normalize(lights[i].position - fragPosition);
+                vec3 toLight = lights[i].position - fragPosition;
+                float distanceToLight = length(toLight);
+                light = toLight/max(distanceToLight, 0.001);
+                attenuation = 1.0/(1.0 + 0.06*distanceToLight +
+                                   0.015*distanceToLight*distanceToLight);
             }
 
             float NdotL = max(dot(normal, light), 0.0);
-            lightDot += lights[i].color.rgb*NdotL;
+            lightDot += lights[i].color.rgb*NdotL*attenuation;
 
             float specCo = 0.0;
             if (NdotL > 0.0) specCo = pow(max(0.0, dot(viewD, reflect(-(light), normal))), 16.0); // 16 refers to shine
-            specular += specCo;
+            specular += vec3(specCo*attenuation);
         }
     }
 
     vec4 finalColor = (texelColor*((tint + vec4(specular, 1.0))*vec4(lightDot, 1.0)));
-    finalColor += texelColor*(ambient/10.0);
+    finalColor += texelColor*(ambient/4.0);
 
     // Gamma correction
     gl_FragColor = pow(finalColor, vec4(1.0/2.2));
